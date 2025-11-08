@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -6,9 +6,11 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict
-from typing import List
+from typing import List, Dict, Optional, Tuple
 import uuid
 from datetime import datetime, timezone
+import heapq
+import math
 
 
 ROOT_DIR = Path(__file__).parent
@@ -27,44 +29,211 @@ api_router = APIRouter(prefix="/api")
 
 
 # Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
+class Node(BaseModel):
+    id: str
+    x: float
+    y: float
+    label: str
+
+class Edge(BaseModel):
+    from_node: str = Field(alias="from")
+    to_node: str = Field(alias="to")
+    weight: float
     
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    model_config = ConfigDict(populate_by_name=True)
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+class PathfindRequest(BaseModel):
+    nodes: List[Node]
+    edges: List[Edge]
+    start: str
+    goal: str
+    heuristic: str = "euclidean"  # "euclidean" or "manhattan"
 
-# Add your routes to the router instead of directly to app
+class PathfindResponse(BaseModel):
+    success: bool
+    path: Optional[List[str]] = None
+    cost: Optional[float] = None
+    explored_nodes: Optional[List[str]] = None
+    message: Optional[str] = None
+
+
+# A* Algorithm Implementation
+class AStarPathfinder:
+    def __init__(self, nodes: List[Node], edges: List[Edge], heuristic_type: str = "euclidean"):
+        self.nodes = {node.id: node for node in nodes}
+        self.heuristic_type = heuristic_type
+        
+        # Build adjacency list
+        self.graph: Dict[str, List[Tuple[str, float]]] = {node.id: [] for node in nodes}
+        for edge in edges:
+            self.graph[edge.from_node].append((edge.to_node, edge.weight))
+            # Assuming undirected graph
+            self.graph[edge.to_node].append((edge.from_node, edge.weight))
+    
+    def heuristic(self, node_id: str, goal_id: str) -> float:
+        """
+        Heuristic function h(n) - estimates cost from node to goal.
+        
+        Two options:
+        - Euclidean distance: sqrt((x2-x1)^2 + (y2-y1)^2)
+        - Manhattan distance: |x2-x1| + |y2-y1|
+        
+        Both are admissible heuristics (never overestimate the actual cost).
+        """
+        node = self.nodes[node_id]
+        goal = self.nodes[goal_id]
+        
+        dx = abs(goal.x - node.x)
+        dy = abs(goal.y - node.y)
+        
+        if self.heuristic_type == "manhattan":
+            return dx + dy
+        else:  # euclidean
+            return math.sqrt(dx * dx + dy * dy)
+    
+    def find_path(self, start: str, goal: str) -> Tuple[Optional[List[str]], Optional[float], List[str]]:
+        """
+        A* algorithm implementation.
+        
+        Returns: (path, total_cost, explored_nodes)
+        - path: List of node IDs from start to goal (None if no path found)
+        - total_cost: Total cost of the path (None if no path found)
+        - explored_nodes: List of all nodes explored during search
+        
+        Algorithm:
+        1. f(n) = g(n) + h(n)
+        2. g(n) = actual cost from start to n
+        3. h(n) = heuristic estimate from n to goal
+        4. Use priority queue (min-heap) ordered by f(n)
+        """
+        if start not in self.nodes or goal not in self.nodes:
+            return None, None, []
+        
+        if start == goal:
+            return [start], 0.0, [start]
+        
+        # Priority queue: (f_score, node_id)
+        open_set = [(0, start)]
+        
+        # Track visited nodes
+        came_from: Dict[str, str] = {}
+        
+        # g_score: cost from start to node
+        g_score: Dict[str, float] = {node_id: float('inf') for node_id in self.nodes}
+        g_score[start] = 0
+        
+        # f_score: g_score + heuristic
+        f_score: Dict[str, float] = {node_id: float('inf') for node_id in self.nodes}
+        f_score[start] = self.heuristic(start, goal)
+        
+        # Track explored nodes for visualization
+        explored = []
+        
+        # Track nodes in open set
+        open_set_hash = {start}
+        
+        while open_set:
+            # Get node with lowest f_score
+            current_f, current = heapq.heappop(open_set)
+            open_set_hash.discard(current)
+            
+            # Add to explored list
+            if current not in explored:
+                explored.append(current)
+            
+            # Goal reached!
+            if current == goal:
+                # Reconstruct path
+                path = [current]
+                while current in came_from:
+                    current = came_from[current]
+                    path.append(current)
+                path.reverse()
+                return path, g_score[goal], explored
+            
+            # Explore neighbors
+            for neighbor, weight in self.graph.get(current, []):
+                # Calculate tentative g_score
+                tentative_g = g_score[current] + weight
+                
+                # If this path to neighbor is better than any previous one
+                if tentative_g < g_score[neighbor]:
+                    # Record the best path
+                    came_from[neighbor] = current
+                    g_score[neighbor] = tentative_g
+                    f_score[neighbor] = tentative_g + self.heuristic(neighbor, goal)
+                    
+                    # Add to open set if not already there
+                    if neighbor not in open_set_hash:
+                        heapq.heappush(open_set, (f_score[neighbor], neighbor))
+                        open_set_hash.add(neighbor)
+        
+        # No path found
+        return None, None, explored
+
+
+# Add your routes to the router
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"message": "A* Pathfinding API"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
+@api_router.post("/pathfind", response_model=PathfindResponse)
+async def find_path(request: PathfindRequest):
+    """
+    Find shortest path using A* algorithm.
     
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
+    Parameters:
+    - nodes: List of graph nodes with id, x, y coordinates, and label
+    - edges: List of edges with from, to, and weight
+    - start: Starting node ID
+    - goal: Goal node ID
+    - heuristic: "euclidean" or "manhattan"
     
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
+    Returns:
+    - path: List of node IDs forming the shortest path
+    - cost: Total cost of the path
+    - explored_nodes: Nodes explored during search
+    """
+    try:
+        # Validate heuristic type
+        if request.heuristic not in ["euclidean", "manhattan"]:
+            raise HTTPException(status_code=400, detail="Heuristic must be 'euclidean' or 'manhattan'")
+        
+        # Validate nodes
+        if not request.nodes:
+            raise HTTPException(status_code=400, detail="No nodes provided")
+        
+        # Validate start and goal
+        node_ids = {node.id for node in request.nodes}
+        if request.start not in node_ids:
+            raise HTTPException(status_code=400, detail=f"Start node '{request.start}' not found")
+        if request.goal not in node_ids:
+            raise HTTPException(status_code=400, detail=f"Goal node '{request.goal}' not found")
+        
+        # Create pathfinder and find path
+        pathfinder = AStarPathfinder(request.nodes, request.edges, request.heuristic)
+        path, cost, explored = pathfinder.find_path(request.start, request.goal)
+        
+        if path is None:
+            return PathfindResponse(
+                success=False,
+                message="No path found between start and goal nodes"
+            )
+        
+        return PathfindResponse(
+            success=True,
+            path=path,
+            cost=round(cost, 2),
+            explored_nodes=explored,
+            message=f"Path found with cost {round(cost, 2)} using {request.heuristic} heuristic"
+        )
+    
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Error in pathfinding: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
 
 # Include the router in the main app
 app.include_router(api_router)
