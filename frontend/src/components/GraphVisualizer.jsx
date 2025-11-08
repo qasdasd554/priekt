@@ -226,6 +226,7 @@ const GraphVisualizer = () => {
   };
 
   const handleGenerateExample = () => {
+    console.log('Generating example graph...');
     const exampleNodes = [
       { id: 'A', x: 100, y: 100, label: 'A' },
       { id: 'B', x: 300, y: 100, label: 'B' },
@@ -251,6 +252,9 @@ const GraphVisualizer = () => {
       { from: 'G', to: 'H', weight: 3 },
     ];
 
+    console.log('Setting nodes:', exampleNodes.length);
+    console.log('Setting edges:', exampleEdges.length);
+    
     setNodes(exampleNodes);
     setEdges(exampleEdges);
     setStartNode('A');
