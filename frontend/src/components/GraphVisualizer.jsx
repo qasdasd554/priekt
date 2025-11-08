@@ -32,6 +32,13 @@ const GraphVisualizer = () => {
     }
   }, [nodes, edges, startNode, goalNode, path]);
 
+  // Auto-load example on mount for testing
+  useEffect(() => {
+    setTimeout(() => {
+      handleGenerateExample();
+    }, 500);
+  }, []);
+
   const drawGraph = () => {
     const canvas = canvasRef.current;
     if (!canvas) {
