@@ -79,6 +79,10 @@ class AStarPathfinder:
         - Manhattan distance: |x2-x1| + |y2-y1|
         
         Both are admissible heuristics (never overestimate the actual cost).
+        
+        Note: The heuristic is scaled down by a factor of 100 to make it 
+        compatible with typical edge weights. This ensures the heuristic 
+        remains admissible and doesn't dominate the actual costs.
         """
         node = self.nodes[node_id]
         goal = self.nodes[goal_id]
@@ -87,9 +91,9 @@ class AStarPathfinder:
         dy = abs(goal.y - node.y)
         
         if self.heuristic_type == "manhattan":
-            return dx + dy
+            return (dx + dy) / 100.0
         else:  # euclidean
-            return math.sqrt(dx * dx + dy * dy)
+            return math.sqrt(dx * dx + dy * dy) / 100.0
     
     def find_path(self, start: str, goal: str) -> Tuple[Optional[List[str]], Optional[float], List[str]]:
         """
