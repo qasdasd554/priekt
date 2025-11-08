@@ -34,9 +34,18 @@ const GraphVisualizer = () => {
 
   const drawGraph = () => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas) {
+      console.log('Canvas not found');
+      return;
+    }
 
     const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      console.log('Context not found');
+      return;
+    }
+    
+    console.log('Drawing graph with', nodes.length, 'nodes and', edges.length, 'edges');
     ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
     // Draw edges
