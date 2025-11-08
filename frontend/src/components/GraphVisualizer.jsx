@@ -27,7 +27,9 @@ const GraphVisualizer = () => {
   const CANVAS_HEIGHT = 600;
 
   useEffect(() => {
-    drawGraph();
+    if (canvasRef.current) {
+      drawGraph();
+    }
   }, [nodes, edges, startNode, goalNode, path]);
 
   const drawGraph = () => {
