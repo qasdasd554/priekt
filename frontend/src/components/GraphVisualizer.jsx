@@ -183,12 +183,18 @@ const GraphVisualizer = () => {
   };
 
   const handleFindPath = async () => {
+    console.log('handleFindPath called');
+    console.log('Start:', startNode, 'Goal:', goalNode);
+    console.log('Nodes:', nodes.length, 'Edges:', edges.length);
+    
     if (!startNode || !goalNode) {
+      console.log('Missing start or goal node');
       toast.error('Wybierz węzeł startowy i docelowy!');
       return;
     }
 
     if (nodes.length === 0) {
+      console.log('No nodes');
       toast.error('Dodaj węzły do grafu!');
       return;
     }
@@ -198,6 +204,7 @@ const GraphVisualizer = () => {
     setCost(null);
 
     try {
+      console.log('Sending API request to:', `${API}/pathfind`);
       const response = await axios.post(`${API}/pathfind`, {
         nodes,
         edges,
@@ -206,15 +213,20 @@ const GraphVisualizer = () => {
         heuristic
       });
 
+      console.log('API response:', response.data);
+
       if (response.data.success) {
+        console.log('Path found:', response.data.path);
         setPath(response.data.path);
         setCost(response.data.cost);
         toast.success(`Ścieżka znaleziona! Koszt: ${response.data.cost}`);
       } else {
+        console.log('No path found');
         toast.error(response.data.message || 'Nie znaleziono ścieżki');
       }
     } catch (error) {
       console.error('Error finding path:', error);
+      console.error('Error details:', error.response?.data || error.message);
       toast.error('Błąd podczas szukania ścieżki');
     } finally {
       setIsCalculating(false);
